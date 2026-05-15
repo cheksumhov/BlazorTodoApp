@@ -1,0 +1,139 @@
+﻿@page "/"
+@using TodoApp.Data
+@using Microsoft.EntityFrameworkCore
+@inject AppDbContext DbContext
+@using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage
+@inject ProtectedLocalStorage BrowserStorage
+
+@* Global background override for smooth dark mode transitions *@
+<style>
+    body {
+        background-color: @(isDarkMode ? "#121212 !important" : "#f8f9fa !important");
+        transition: background-color 0.3s ease;
+    }
+</style>
+
+<div class="todo-container @(isDarkMode ? "dark-theme" : "")">
+    <div class="todo-card">
+
+        @* Header & Theme Toggle *@
+        <div class="header-row">
+            <h3 class="todo-header">
+                Basic To-Do List
+                <span class="count-badge">@todos.Count(t => !t.IsDone) left</span>
+            </h3>
+
+            <button class="btn-icon" @onclick="ToggleTheme" title="Toggle Dark Mode">
+                @(isDarkMode ? "☀️" : "🌙")
+            </button>
+        </div>
+
+        <ul class="todo-list">
+            @foreach (var todo in todos)
+            {
+                <li class="todo-item">
+                    <input type="checkbox" class="todo-checkbox" @bind="todo.IsDone" @bind:after="() => UpdateTodo(todo)" />
+
+                    @if (todo.IsEditing)
+                    {
+                        <input class="fluent-input" @bind="todo.Title" />
+                        <button class="btn btn-primary" @onclick="() => SaveEditing(todo)">Save</button>
+                    }
+                    else
+                    {
+                        <span class="todo-text" style="@(todo.IsDone ? "text-decoration: line-through; color: #888;" : "")">
+                            @todo.Title
+                        </span>
+                        <button class="btn btn-secondary" @onclick="() => StartEditing(todo)">Edit</button>
+                        <button class="btn btn-danger" @onclick="() => DeleteTodo(todo)">Delete</button>
+                    }
+                </li>
+            }
+        </ul>
+
+        <div class="add-task-row">
+            <input class="fluent-input" placeholder="Type a new task here..." @bind="newTodo" @onkeyup="HandleKeyUp" />
+            <button class="btn btn-primary" @onclick="AddTodo">Add Task</button>
+        </div>
+
+    </div>
+</div>
+
+@code {
+    private List<TodoItem> todos = new();
+    private string? newTodo;
+    private bool isDarkMode = false;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Pull saved theme preference from local storage on initial load
+        if (firstRender)
+        {
+            var result = await BrowserStorage.GetAsync<bool>("themePreference");
+
+            if (result.Success)
+            {
+                isDarkMode = result.Value;
+                StateHasChanged(); // Force UI update since this runs after initial render
+            }
+        }
+    }
+
+    private async Task ToggleTheme()
+    {
+        isDarkMode = !isDarkMode;
+        await BrowserStorage.SetAsync("themePreference", isDarkMode);
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Load existing tasks from db on startup
+        todos = await DbContext.Todos.ToListAsync();
+    }
+
+    private async Task AddTodo()
+    {
+        if (!string.IsNullOrWhiteSpace(newTodo))
+        {
+            var newItem = new TodoItem { Title = newTodo };
+
+            DbContext.Todos.Add(newItem);
+            await DbContext.SaveChangesAsync();
+
+            todos.Add(newItem);
+            newTodo = string.Empty;
+        }
+    }
+
+    private async Task DeleteTodo(TodoItem itemToDelete)
+    {
+        DbContext.Todos.Remove(itemToDelete);
+        await DbContext.SaveChangesAsync();
+        todos.Remove(itemToDelete);
+    }
+
+    private void StartEditing(TodoItem item)
+    {
+        item.IsEditing = true;
+    }
+
+    private async Task SaveEditing(TodoItem item)
+    {
+        item.IsEditing = false;
+        await DbContext.SaveChangesAsync();
+    }
+
+    private async Task UpdateTodo(TodoItem item)
+    {
+        // Fires when the checkbox is toggled
+        await DbContext.SaveChangesAsync();
+    }
+
+    private async Task HandleKeyUp(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await AddTodo();
+        }
+    }
+}
