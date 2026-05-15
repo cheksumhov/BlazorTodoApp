@@ -365,3 +365,5 @@ FodyWeavers.xsd
 # Temp DB files
 todo.deb-shm
 todo.db-wal
+/TodoApp/todo.db-shm
+/TodoApp/todo.db-wal
